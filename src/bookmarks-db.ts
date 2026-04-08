@@ -205,7 +205,14 @@ function initSchema(db: Database): void {
     github_urls TEXT,
     domains TEXT,
     primary_domain TEXT,
-    quoted_tweet_json TEXT
+    quoted_tweet_json TEXT,
+    thread_json TEXT,
+    link_meta_json TEXT,
+    relevance_score INTEGER,
+    relevance_verdict TEXT,
+    relevance_reasoning TEXT,
+    actions_json TEXT,
+    scored_at TEXT
   )`);
 
   db.run(
@@ -222,6 +229,9 @@ function initSchema(db: Database): void {
   );
   db.run(
     `CREATE INDEX IF NOT EXISTS idx_bookmarks_domain ON bookmarks(primary_domain)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_relevance ON bookmarks(relevance_score)`,
   );
 
   db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS bookmarks_fts USING fts5(
@@ -331,7 +341,7 @@ function insertRecord(
   ];
 
   db.run(
-    `INSERT OR REPLACE INTO bookmarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT OR REPLACE INTO bookmarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       r.id,
       r.tweetId,
@@ -367,6 +377,13 @@ function insertRecord(
       r.quotedTweet
         ? JSON.stringify(r.quotedTweet)
         : (preserved?.quotedTweetJson ?? null),
+      null, // thread_json (populated by thread resolver)
+      null, // link_meta_json (populated by link crawler)
+      null, // relevance_score (populated by scorer)
+      null, // relevance_verdict
+      null, // relevance_reasoning
+      null, // actions_json
+      null, // scored_at
     ],
   );
 }
