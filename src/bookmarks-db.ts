@@ -1,12 +1,18 @@
-import type { Database } from 'sql.js';
-import { openDb, saveDb } from './db.js';
-import { readJsonLines } from './fs.js';
-import { twitterBookmarksCachePath, twitterBookmarksIndexPath } from './paths.js';
-import type { BookmarkRecord, QuotedTweetSnapshot } from './types.js';
-import { classifyCorpus, formatClassificationSummary } from './bookmark-classify.js';
-import type { ClassificationSummary } from './bookmark-classify.js';
+import type { Database } from "sql.js";
+import { openDb, saveDb } from "./db.js";
+import { readJsonLines } from "./fs.js";
+import {
+  twitterBookmarksCachePath,
+  twitterBookmarksIndexPath,
+} from "./paths.js";
+import type { BookmarkRecord, QuotedTweetSnapshot } from "./types.js";
+import {
+  classifyCorpus,
+  formatClassificationSummary,
+} from "./bookmark-classify.js";
+import type { ClassificationSummary } from "./bookmark-classify.js";
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 export interface SearchResult {
   id: string;
@@ -59,25 +65,27 @@ export interface BookmarkTimelineFilters {
   before?: string;
   category?: string;
   domain?: string;
-  sort?: 'asc' | 'desc';
+  sort?: "asc" | "desc";
   limit?: number;
   offset?: number;
 }
 
 function parseJsonArray(value: unknown): string[] {
-  if (typeof value !== 'string' || !value.trim()) return [];
+  if (typeof value !== "string" || !value.trim()) return [];
   try {
     const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === "string")
+      : [];
   } catch {
     return [];
   }
 }
 
 function parseCsv(value: unknown): string[] {
-  if (typeof value !== 'string' || !value.trim()) return [];
+  if (typeof value !== "string" || !value.trim()) return [];
   return value
-    .split(',')
+    .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
@@ -118,7 +126,9 @@ function buildBookmarkWhereClause(filters: BookmarkTimelineFilters): {
   const params: Array<string | number> = [];
 
   if (filters.query) {
-    conditions.push(`b.rowid IN (SELECT rowid FROM bookmarks_fts WHERE bookmarks_fts MATCH ?)`);
+    conditions.push(
+      `b.rowid IN (SELECT rowid FROM bookmarks_fts WHERE bookmarks_fts MATCH ?)`,
+    );
     params.push(filters.query);
   }
   if (filters.author) {
@@ -143,13 +153,13 @@ function buildBookmarkWhereClause(filters: BookmarkTimelineFilters): {
   }
 
   return {
-    where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '',
+    where: conditions.length ? `WHERE ${conditions.join(" AND ")}` : "",
     params,
   };
 }
 
-function bookmarkSortClause(direction: 'asc' | 'desc' = 'desc'): string {
-  const normalized = direction === 'asc' ? 'ASC' : 'DESC';
+function bookmarkSortClause(direction: "asc" | "desc" = "desc"): string {
+  const normalized = direction === "asc" ? "ASC" : "DESC";
   return `
     ORDER BY
       CASE
@@ -198,11 +208,21 @@ function initSchema(db: Database): void {
     quoted_tweet_json TEXT
   )`);
 
-  db.run(`CREATE INDEX IF NOT EXISTS idx_bookmarks_author ON bookmarks(author_handle)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_bookmarks_posted ON bookmarks(posted_at)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_bookmarks_language ON bookmarks(language)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_bookmarks_category ON bookmarks(primary_category)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_bookmarks_domain ON bookmarks(primary_domain)`);
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_author ON bookmarks(author_handle)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_posted ON bookmarks(posted_at)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_language ON bookmarks(language)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_category ON bookmarks(primary_category)`,
+  );
+  db.run(
+    `CREATE INDEX IF NOT EXISTS idx_bookmarks_domain ON bookmarks(primary_domain)`,
+  );
 
   db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS bookmarks_fts USING fts5(
     text,
@@ -218,22 +238,66 @@ function initSchema(db: Database): void {
 
 function ensureMigrations(db: Database): void {
   // Ensure meta table exists (may not on a fresh/empty DB)
-  db.run('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+  db.run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)");
   const rows = db.exec("SELECT value FROM meta WHERE key = 'schema_version'");
   const version = rows.length ? Number(rows[0].values[0]?.[0] ?? 0) : 0;
   if (version < 3) {
     // bookmarks table may not exist yet (first run before index build)
-    const tableExists = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='bookmarks'");
+    const tableExists = db.exec(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='bookmarks'",
+    );
     if (tableExists.length && tableExists[0].values.length > 0) {
-      try { db.run('ALTER TABLE bookmarks ADD COLUMN domains TEXT'); } catch { /* already exists */ }
-      try { db.run('ALTER TABLE bookmarks ADD COLUMN primary_domain TEXT'); } catch { /* already exists */ }
-      db.run('CREATE INDEX IF NOT EXISTS idx_bookmarks_domain ON bookmarks(primary_domain)');
+      try {
+        db.run("ALTER TABLE bookmarks ADD COLUMN domains TEXT");
+      } catch {
+        /* already exists */
+      }
+      try {
+        db.run("ALTER TABLE bookmarks ADD COLUMN primary_domain TEXT");
+      } catch {
+        /* already exists */
+      }
+      db.run(
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_domain ON bookmarks(primary_domain)",
+      );
     }
   }
   if (version < 4) {
-    const tableExists = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='bookmarks'");
+    const tableExists = db.exec(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='bookmarks'",
+    );
     if (tableExists.length && tableExists[0].values.length > 0) {
-      try { db.run('ALTER TABLE bookmarks ADD COLUMN quoted_tweet_json TEXT'); } catch { /* already exists */ }
+      try {
+        db.run("ALTER TABLE bookmarks ADD COLUMN quoted_tweet_json TEXT");
+      } catch {
+        /* already exists */
+      }
+    }
+  }
+  if (version < 5) {
+    const tableExists = db.exec(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='bookmarks'",
+    );
+    if (tableExists.length && tableExists[0].values.length > 0) {
+      const newCols = [
+        "thread_json TEXT",
+        "link_meta_json TEXT",
+        "relevance_score INTEGER",
+        "relevance_verdict TEXT",
+        "relevance_reasoning TEXT",
+        "actions_json TEXT",
+        "scored_at TEXT",
+      ];
+      for (const col of newCols) {
+        try {
+          db.run(`ALTER TABLE bookmarks ADD COLUMN ${col}`);
+        } catch {
+          /* already exists */
+        }
+      }
+      db.run(
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_relevance ON bookmarks(relevance_score)",
+      );
     }
   }
   if (version < SCHEMA_VERSION) {
@@ -250,12 +314,21 @@ interface PreservedBookmarkFields {
   quotedTweetJson: string | null;
 }
 
-function insertRecord(db: Database, r: BookmarkRecord, preserved?: PreservedBookmarkFields): void {
+function insertRecord(
+  db: Database,
+  r: BookmarkRecord,
+  preserved?: PreservedBookmarkFields,
+): void {
   // Extract GitHub URLs (kept inline — no LLM needed for URL parsing)
-  const text = r.text ?? '';
+  const text = r.text ?? "";
   const githubMatches = text.match(/github\.com\/[\w.-]+\/[\w.-]+/gi) ?? [];
   const githubFromLinks = (r.links ?? []).filter((l) => /github\.com/i.test(l));
-  const githubUrls = [...new Set([...githubMatches.map((m) => `https://${m}`), ...githubFromLinks])];
+  const githubUrls = [
+    ...new Set([
+      ...githubMatches.map((m) => `https://${m}`),
+      ...githubFromLinks,
+    ]),
+  ];
 
   db.run(
     `INSERT OR REPLACE INTO bookmarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -286,16 +359,21 @@ function insertRecord(db: Database, r: BookmarkRecord, preserved?: PreservedBook
       r.tags?.length ? JSON.stringify(r.tags) : null,
       r.ingestedVia ?? null,
       preserved?.categories ?? null,
-      preserved?.primaryCategory ?? 'unclassified',
-      preserved?.githubUrls ?? (githubUrls.length ? JSON.stringify(githubUrls) : null),
+      preserved?.primaryCategory ?? "unclassified",
+      preserved?.githubUrls ??
+        (githubUrls.length ? JSON.stringify(githubUrls) : null),
       preserved?.domains ?? null,
       preserved?.primaryDomain ?? null,
-      r.quotedTweet ? JSON.stringify(r.quotedTweet) : (preserved?.quotedTweetJson ?? null),
-    ]
+      r.quotedTweet
+        ? JSON.stringify(r.quotedTweet)
+        : (preserved?.quotedTweetJson ?? null),
+    ],
   );
 }
 
-export async function buildIndex(options?: { force?: boolean }): Promise<{ dbPath: string; recordCount: number; newRecords: number }> {
+export async function buildIndex(options?: {
+  force?: boolean;
+}): Promise<{ dbPath: string; recordCount: number; newRecords: number }> {
   const cachePath = twitterBookmarksCachePath();
   const dbPath = twitterBookmarksIndexPath();
   const records = await readJsonLines<BookmarkRecord>(cachePath);
@@ -303,9 +381,9 @@ export async function buildIndex(options?: { force?: boolean }): Promise<{ dbPat
   const db = await openDb(dbPath);
   try {
     if (options?.force) {
-      db.run('DROP TABLE IF EXISTS bookmarks_fts');
-      db.run('DROP TABLE IF EXISTS bookmarks');
-      db.run('DROP TABLE IF EXISTS meta');
+      db.run("DROP TABLE IF EXISTS bookmarks_fts");
+      db.run("DROP TABLE IF EXISTS bookmarks");
+      db.run("DROP TABLE IF EXISTS meta");
     }
 
     initSchema(db);
@@ -316,9 +394,9 @@ export async function buildIndex(options?: { force?: boolean }): Promise<{ dbPat
     try {
       const rows = db.exec(
         `SELECT id, categories, primary_category, github_urls, domains, primary_domain, quoted_tweet_json
-         FROM bookmarks`
+         FROM bookmarks`,
       );
-      for (const r of (rows[0]?.values ?? [])) {
+      for (const r of rows[0]?.values ?? []) {
         existingRows.set(r[0] as string, {
           categories: (r[1] as string) ?? null,
           primaryCategory: (r[2] as string) ?? null,
@@ -328,19 +406,23 @@ export async function buildIndex(options?: { force?: boolean }): Promise<{ dbPat
           quotedTweetJson: (r[6] as string) ?? null,
         });
       }
-    } catch { /* table may be empty */ }
+    } catch {
+      /* table may be empty */
+    }
 
-    const newRecords: BookmarkRecord[] = records.filter(r => !existingRows.has(r.id));
+    const newRecords: BookmarkRecord[] = records.filter(
+      (r) => !existingRows.has(r.id),
+    );
 
     if (records.length > 0) {
-      db.run('BEGIN TRANSACTION');
+      db.run("BEGIN TRANSACTION");
       try {
         for (const record of records) {
           insertRecord(db, record, existingRows.get(record.id));
         }
-        db.run('COMMIT');
+        db.run("COMMIT");
       } catch (err) {
-        db.run('ROLLBACK');
+        db.run("ROLLBACK");
         throw err;
       }
     }
@@ -349,14 +431,17 @@ export async function buildIndex(options?: { force?: boolean }): Promise<{ dbPat
     db.run(`INSERT INTO bookmarks_fts(bookmarks_fts) VALUES('rebuild')`);
 
     saveDb(db, dbPath);
-    const totalRows = db.exec('SELECT COUNT(*) FROM bookmarks')[0]?.values[0]?.[0] as number;
+    const totalRows = db.exec("SELECT COUNT(*) FROM bookmarks")[0]
+      ?.values[0]?.[0] as number;
     return { dbPath, recordCount: totalRows, newRecords: newRecords.length };
   } finally {
     db.close();
   }
 }
 
-export async function searchBookmarks(options: SearchOptions): Promise<SearchResult[]> {
+export async function searchBookmarks(
+  options: SearchOptions,
+): Promise<SearchResult[]> {
   const dbPath = twitterBookmarksIndexPath();
   const db = await openDb(dbPath);
   ensureMigrations(db);
@@ -367,7 +452,9 @@ export async function searchBookmarks(options: SearchOptions): Promise<SearchRes
     const params: any[] = [];
 
     if (options.query) {
-      conditions.push(`b.rowid IN (SELECT rowid FROM bookmarks_fts WHERE bookmarks_fts MATCH ?)`);
+      conditions.push(
+        `b.rowid IN (SELECT rowid FROM bookmarks_fts WHERE bookmarks_fts MATCH ?)`,
+      );
       params.push(options.query);
     }
     if (options.author) {
@@ -383,7 +470,8 @@ export async function searchBookmarks(options: SearchOptions): Promise<SearchRes
       params.push(options.before);
     }
 
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const where =
+      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     // If we have an FTS query, use bm25 for ranking; otherwise sort by posted_at
     const orderBy = options.query
@@ -418,9 +506,15 @@ export async function searchBookmarks(options: SearchOptions): Promise<SearchRes
     try {
       rows = db.exec(sql, params);
     } catch (err) {
-      const msg = (err as Error).message ?? '';
-      if (msg.includes('fts5') || msg.includes('MATCH') || msg.includes('syntax')) {
-        throw new Error(`Invalid search query: "${options.query}". Try simpler terms or wrap phrases in double quotes.`);
+      const msg = (err as Error).message ?? "";
+      if (
+        msg.includes("fts5") ||
+        msg.includes("MATCH") ||
+        msg.includes("syntax")
+      ) {
+        throw new Error(
+          `Invalid search query: "${options.query}". Try simpler terms or wrap phrases in double quotes.`,
+        );
       }
       throw err;
     }
@@ -543,7 +637,7 @@ export async function exportBookmarksForSyncSeed(): Promise<BookmarkRecord[]> {
         b.view_count,
         b.links_json
       FROM bookmarks b
-      ${bookmarkSortClause('desc')}
+      ${bookmarkSortClause("desc")}
     `;
     const rows = db.exec(sql);
     if (!rows.length) return [];
@@ -552,7 +646,7 @@ export async function exportBookmarksForSyncSeed(): Promise<BookmarkRecord[]> {
       id: String(row[0]),
       tweetId: String(row[1]),
       url: String(row[2]),
-      text: String(row[3] ?? ''),
+      text: String(row[3] ?? ""),
       authorHandle: (row[4] as string) ?? undefined,
       authorName: (row[5] as string) ?? undefined,
       authorProfileImageUrl: (row[6] as string) ?? undefined,
@@ -573,14 +667,16 @@ export async function exportBookmarksForSyncSeed(): Promise<BookmarkRecord[]> {
       },
       links: parseJsonArray(row[20]),
       tags: [],
-      ingestedVia: 'graphql',
+      ingestedVia: "graphql",
     }));
   } finally {
     db.close();
   }
 }
 
-export async function getBookmarkById(id: string): Promise<BookmarkTimelineItem | null> {
+export async function getBookmarkById(
+  id: string,
+): Promise<BookmarkTimelineItem | null> {
   const dbPath = twitterBookmarksIndexPath();
   const db = await openDb(dbPath);
   ensureMigrations(db);
@@ -614,7 +710,7 @@ export async function getBookmarkById(id: string): Promise<BookmarkTimelineItem 
       FROM bookmarks b
       WHERE b.id = ?
       LIMIT 1`,
-      [id]
+      [id],
     );
     const row = rows[0]?.values?.[0];
     return row ? mapTimelineRow(row) : null;
@@ -634,14 +730,19 @@ export async function getStats(): Promise<{
   const db = await openDb(dbPath);
 
   try {
-    const total = db.exec('SELECT COUNT(*) FROM bookmarks')[0]?.values[0]?.[0] as number;
-    const authors = db.exec('SELECT COUNT(DISTINCT author_handle) FROM bookmarks')[0]?.values[0]?.[0] as number;
-    const range = db.exec('SELECT MIN(posted_at), MAX(posted_at) FROM bookmarks WHERE posted_at IS NOT NULL')[0]?.values[0];
+    const total = db.exec("SELECT COUNT(*) FROM bookmarks")[0]
+      ?.values[0]?.[0] as number;
+    const authors = db.exec(
+      "SELECT COUNT(DISTINCT author_handle) FROM bookmarks",
+    )[0]?.values[0]?.[0] as number;
+    const range = db.exec(
+      "SELECT MIN(posted_at), MAX(posted_at) FROM bookmarks WHERE posted_at IS NOT NULL",
+    )[0]?.values[0];
 
     const topAuthorsRows = db.exec(
       `SELECT author_handle, COUNT(*) as c FROM bookmarks
        WHERE author_handle IS NOT NULL
-       GROUP BY author_handle ORDER BY c DESC LIMIT 15`
+       GROUP BY author_handle ORDER BY c DESC LIMIT 15`,
     );
     const topAuthors = (topAuthorsRows[0]?.values ?? []).map((r) => ({
       handle: r[0] as string,
@@ -651,7 +752,7 @@ export async function getStats(): Promise<{
     const langRows = db.exec(
       `SELECT language, COUNT(*) as c FROM bookmarks
        WHERE language IS NOT NULL
-       GROUP BY language ORDER BY c DESC LIMIT 10`
+       GROUP BY language ORDER BY c DESC LIMIT 10`,
     );
     const languageBreakdown = (langRows[0]?.values ?? []).map((r) => ({
       language: r[0] as string,
@@ -661,7 +762,10 @@ export async function getStats(): Promise<{
     return {
       totalBookmarks: total,
       uniqueAuthors: authors,
-      dateRange: { earliest: (range?.[0] as string) ?? null, latest: (range?.[1] as string) ?? null },
+      dateRange: {
+        earliest: (range?.[0] as string) ?? null,
+        latest: (range?.[1] as string) ?? null,
+      },
       topAuthors,
       languageBreakdown,
     };
@@ -687,10 +791,17 @@ export async function classifyAndRebuild(): Promise<{
   const db = await openDb(dbPath);
   ensureMigrations(db);
   try {
-    const stmt = db.prepare(`UPDATE bookmarks SET categories = ?, primary_category = ?, github_urls = ? WHERE id = ? AND (primary_category = 'unclassified' OR primary_category IS NULL)`);
+    const stmt = db.prepare(
+      `UPDATE bookmarks SET categories = ?, primary_category = ?, github_urls = ? WHERE id = ? AND (primary_category = 'unclassified' OR primary_category IS NULL)`,
+    );
     for (const [id, r] of results) {
       if (r.categories.length > 0) {
-        stmt.run([r.categories.join(','), r.primary, r.githubUrls.length ? JSON.stringify(r.githubUrls) : null, id]);
+        stmt.run([
+          r.categories.join(","),
+          r.primary,
+          r.githubUrls.length ? JSON.stringify(r.githubUrls) : null,
+          id,
+        ]);
       }
     }
     stmt.free();
@@ -716,7 +827,7 @@ export async function sampleByCategory(
   limit: number,
   existingDb?: Database,
 ): Promise<CategorySample[]> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
@@ -725,7 +836,7 @@ export async function sampleByCategory(
        WHERE categories LIKE ?
        ORDER BY RANDOM()
        LIMIT ?`,
-      [`%${category}%`, limit]
+      [`%${category}%`, limit],
     );
     if (!rows.length) return [];
     return rows[0].values.map((r: any) => ({
@@ -733,7 +844,7 @@ export async function sampleByCategory(
       url: r[1] as string,
       text: r[2] as string,
       authorHandle: (r[3] as string) ?? undefined,
-      categories: (r[4] as string) ?? '',
+      categories: (r[4] as string) ?? "",
       githubUrls: (r[5] as string) ?? undefined,
       links: (r[6] as string) ?? undefined,
     }));
@@ -742,14 +853,16 @@ export async function sampleByCategory(
   }
 }
 
-export async function getCategoryCounts(existingDb?: Database): Promise<Record<string, number>> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+export async function getCategoryCounts(
+  existingDb?: Database,
+): Promise<Record<string, number>> {
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
       `SELECT primary_category, COUNT(*) as c FROM bookmarks
        WHERE primary_category IS NOT NULL
-       GROUP BY primary_category ORDER BY c DESC`
+       GROUP BY primary_category ORDER BY c DESC`,
     );
     const counts: Record<string, number> = {};
     for (const row of rows[0]?.values ?? []) {
@@ -761,14 +874,16 @@ export async function getCategoryCounts(existingDb?: Database): Promise<Record<s
   }
 }
 
-export async function getDomainCounts(existingDb?: Database): Promise<Record<string, number>> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+export async function getDomainCounts(
+  existingDb?: Database,
+): Promise<Record<string, number>> {
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
       `SELECT primary_domain, COUNT(*) as c FROM bookmarks
        WHERE primary_domain IS NOT NULL
-       GROUP BY primary_domain ORDER BY c DESC`
+       GROUP BY primary_domain ORDER BY c DESC`,
     );
     const counts: Record<string, number> = {};
     for (const row of rows[0]?.values ?? []) {
@@ -785,7 +900,7 @@ export async function sampleByDomain(
   limit: number,
   existingDb?: Database,
 ): Promise<CategorySample[]> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
@@ -794,7 +909,7 @@ export async function sampleByDomain(
        WHERE domains LIKE ?
        ORDER BY RANDOM()
        LIMIT ?`,
-      [`%${domain}%`, limit]
+      [`%${domain}%`, limit],
     );
     if (!rows.length) return [];
     return rows[0].values.map((r: any) => ({
@@ -802,7 +917,7 @@ export async function sampleByDomain(
       url: r[1] as string,
       text: r[2] as string,
       authorHandle: (r[3] as string) ?? undefined,
-      categories: (r[4] as string) ?? '',
+      categories: (r[4] as string) ?? "",
       githubUrls: (r[5] as string) ?? undefined,
       links: (r[6] as string) ?? undefined,
     }));
@@ -816,7 +931,7 @@ export async function sampleByAuthor(
   limit: number,
   existingDb?: Database,
 ): Promise<CategorySample[]> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
@@ -825,7 +940,7 @@ export async function sampleByAuthor(
        WHERE author_handle = ? COLLATE NOCASE
        ORDER BY COALESCE(posted_at, bookmarked_at) DESC
        LIMIT ?`,
-      [authorHandle, limit]
+      [authorHandle, limit],
     );
     if (!rows.length) return [];
     return rows[0].values.map((r: any) => ({
@@ -833,7 +948,7 @@ export async function sampleByAuthor(
       url: r[1] as string,
       text: r[2] as string,
       authorHandle: (r[3] as string) ?? undefined,
-      categories: (r[4] as string) ?? '',
+      categories: (r[4] as string) ?? "",
       githubUrls: (r[5] as string) ?? undefined,
       links: (r[6] as string) ?? undefined,
     }));
@@ -846,7 +961,7 @@ export async function getTopAuthorHandles(
   minCount: number,
   existingDb?: Database,
 ): Promise<{ handle: string; count: number }[]> {
-  const db = existingDb ?? await openDb(twitterBookmarksIndexPath());
+  const db = existingDb ?? (await openDb(twitterBookmarksIndexPath()));
   if (!existingDb) ensureMigrations(db);
   try {
     const rows = db.exec(
@@ -855,7 +970,7 @@ export async function getTopAuthorHandles(
        GROUP BY author_handle
        HAVING c >= ?
        ORDER BY c DESC`,
-      [minCount]
+      [minCount],
     );
     return (rows[0]?.values ?? []).map((r: any) => ({
       handle: r[0] as string,
@@ -876,7 +991,7 @@ export async function openBookmarksDb(): Promise<Database> {
   return db;
 }
 
-export { type Database } from 'sql.js';
+export { type Database } from "sql.js";
 
 // ── Gap-fill helpers ────────────────────────────────────────────────────
 
@@ -888,7 +1003,9 @@ export async function updateQuotedTweets(
   ensureMigrations(db);
 
   try {
-    const stmt = db.prepare('UPDATE bookmarks SET quoted_tweet_json = ? WHERE id = ?');
+    const stmt = db.prepare(
+      "UPDATE bookmarks SET quoted_tweet_json = ? WHERE id = ?",
+    );
     for (const record of records) {
       stmt.run([JSON.stringify(record.quotedTweet), record.id]);
     }
@@ -907,7 +1024,7 @@ export async function updateBookmarkText(
   ensureMigrations(db);
 
   try {
-    const stmt = db.prepare('UPDATE bookmarks SET text = ? WHERE id = ?');
+    const stmt = db.prepare("UPDATE bookmarks SET text = ? WHERE id = ?");
     for (const record of records) {
       stmt.run([record.text, record.id]);
     }
@@ -921,14 +1038,14 @@ export async function updateBookmarkText(
 }
 
 export function formatSearchResults(results: SearchResult[]): string {
-  if (results.length === 0) return 'No results found.';
+  if (results.length === 0) return "No results found.";
 
   return results
     .map((r, i) => {
-      const author = r.authorHandle ? `@${r.authorHandle}` : 'unknown';
-      const date = r.postedAt ? r.postedAt.slice(0, 10) : '?';
-      const text = r.text.length > 140 ? r.text.slice(0, 140) + '...' : r.text;
+      const author = r.authorHandle ? `@${r.authorHandle}` : "unknown";
+      const date = r.postedAt ? r.postedAt.slice(0, 10) : "?";
+      const text = r.text.length > 140 ? r.text.slice(0, 140) + "..." : r.text;
       return `${i + 1}. [${date}] ${author}\n   ${text}\n   ${r.url}`;
     })
-    .join('\n\n');
+    .join("\n\n");
 }

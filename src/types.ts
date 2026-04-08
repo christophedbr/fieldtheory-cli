@@ -73,11 +73,11 @@ export interface BookmarkRecord {
   mediaObjects?: BookmarkMediaObject[];
   links?: string[];
   tags?: string[];
-  ingestedVia?: 'api' | 'browser' | 'graphql';
+  ingestedVia?: "api" | "browser" | "graphql";
 }
 
 export interface BookmarkCacheMeta {
-  provider: 'twitter';
+  provider: "twitter";
   schemaVersion: number;
   lastFullSyncAt?: string;
   lastIncrementalSyncAt?: string;
@@ -94,7 +94,7 @@ export interface XOAuthTokenSet {
 }
 
 export interface BookmarkBackfillState {
-  provider: 'twitter';
+  provider: "twitter";
   lastRunAt?: string;
   totalRuns: number;
   totalAdded: number;
@@ -103,4 +103,49 @@ export interface BookmarkBackfillState {
   stopReason?: string;
   /** Saved pagination cursor for resuming an interrupted sync. */
   lastCursor?: string;
+}
+
+export interface ThreadMember {
+  id: string;
+  tweetId: string;
+  text: string;
+  authorHandle?: string;
+  authorName?: string;
+  postedAt?: string | null;
+  media?: string[];
+  links?: string[];
+  quotedTweet?: QuotedTweetSnapshot;
+  depth: number;
+}
+
+export interface LinkMeta {
+  url: string;
+  status: "ok" | "partial" | "failed";
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+  error?: string;
+  fetchedAt: string;
+  github?: {
+    owner: string;
+    repo: string;
+    description?: string;
+    stars?: number;
+    language?: string;
+    topics?: string[];
+  };
+}
+
+export interface RelevanceScore {
+  score: number;
+  verdict: "high-value" | "medium" | "low" | "noise";
+  reasoning: string;
+  actions: string[];
+  scoredAt: string;
+}
+
+export interface LifeOSExportConfig {
+  outputDir: string;
+  tags: string[];
 }
