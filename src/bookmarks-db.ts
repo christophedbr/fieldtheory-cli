@@ -322,6 +322,13 @@ interface PreservedBookmarkFields {
   domains: string | null;
   primaryDomain: string | null;
   quotedTweetJson: string | null;
+  threadJson: string | null;
+  linkMetaJson: string | null;
+  relevanceScore: number | null;
+  relevanceVerdict: string | null;
+  relevanceReasoning: string | null;
+  actionsJson: string | null;
+  scoredAt: string | null;
 }
 
 function insertRecord(
@@ -377,13 +384,13 @@ function insertRecord(
       r.quotedTweet
         ? JSON.stringify(r.quotedTweet)
         : (preserved?.quotedTweetJson ?? null),
-      null, // thread_json (populated by thread resolver)
-      null, // link_meta_json (populated by link crawler)
-      null, // relevance_score (populated by scorer)
-      null, // relevance_verdict
-      null, // relevance_reasoning
-      null, // actions_json
-      null, // scored_at
+      preserved?.threadJson ?? null,
+      preserved?.linkMetaJson ?? null,
+      preserved?.relevanceScore ?? null,
+      preserved?.relevanceVerdict ?? null,
+      preserved?.relevanceReasoning ?? null,
+      preserved?.actionsJson ?? null,
+      preserved?.scoredAt ?? null,
     ],
   );
 }
@@ -410,7 +417,8 @@ export async function buildIndex(options?: {
     const existingRows = new Map<string, PreservedBookmarkFields>();
     try {
       const rows = db.exec(
-        `SELECT id, categories, primary_category, github_urls, domains, primary_domain, quoted_tweet_json
+        `SELECT id, categories, primary_category, github_urls, domains, primary_domain, quoted_tweet_json,
+                thread_json, link_meta_json, relevance_score, relevance_verdict, relevance_reasoning, actions_json, scored_at
          FROM bookmarks`,
       );
       for (const r of rows[0]?.values ?? []) {
@@ -421,6 +429,13 @@ export async function buildIndex(options?: {
           domains: (r[4] as string) ?? null,
           primaryDomain: (r[5] as string) ?? null,
           quotedTweetJson: (r[6] as string) ?? null,
+          threadJson: (r[7] as string) ?? null,
+          linkMetaJson: (r[8] as string) ?? null,
+          relevanceScore: (r[9] as number) ?? null,
+          relevanceVerdict: (r[10] as string) ?? null,
+          relevanceReasoning: (r[11] as string) ?? null,
+          actionsJson: (r[12] as string) ?? null,
+          scoredAt: (r[13] as string) ?? null,
         });
       }
     } catch {

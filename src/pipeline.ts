@@ -397,6 +397,7 @@ export async function runPipeline(
       const exportResult = await exportToLifeOS({
         outputDir: options.lifeosDir,
         minScore: options.minScore ?? 0,
+        force: true, // Always overwrite to include latest thread/link data
       });
 
       result.totalExported = exportResult.exported;
