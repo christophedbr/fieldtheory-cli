@@ -1,61 +1,79 @@
-import crypto from 'node:crypto';
-import http from 'node:http';
-import { URL } from 'node:url';
-import { pathExists, readJson, writeJson } from './fs.js';
-import { ensureDataDir, twitterOauthTokenPath } from './paths.js';
-import { loadXApiConfig } from './config.js';
-import type { XOAuthTokenSet } from './types.js';
+import crypto from "node:crypto";
+import http from "node:http";
+import { URL } from "node:url";
+import { pathExists, readJson, writeJson } from "./fs.js";
+import { ensureDataDir, twitterOauthTokenPath } from "./paths.js";
+import { loadXApiConfig } from "./config.js";
+import type { XOAuthTokenSet } from "./types.js";
 
 function base64Url(input: Buffer): string {
-  return input.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return input
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
 }
 
 function createPkce() {
   const verifier = base64Url(crypto.randomBytes(32));
-  const challenge = base64Url(crypto.createHash('sha256').update(verifier).digest());
+  const challenge = base64Url(
+    crypto.createHash("sha256").update(verifier).digest(),
+  );
   const state = base64Url(crypto.randomBytes(16));
   return { verifier, challenge, state };
 }
 
-export function buildTwitterOAuthUrl(): { url: string; state: string; verifier: string } {
+export function buildTwitterOAuthUrl(): {
+  url: string;
+  state: string;
+  verifier: string;
+} {
   const cfg = loadXApiConfig();
   if (!cfg.callbackUrl) {
-    throw new Error('Missing X_CALLBACK_URL in .env.local');
+    throw new Error("Missing X_CALLBACK_URL in .env.local");
   }
 
   const { verifier, challenge, state } = createPkce();
-  const url = new URL('https://twitter.com/i/oauth2/authorize');
-  url.searchParams.set('response_type', 'code');
-  url.searchParams.set('client_id', cfg.clientId);
-  url.searchParams.set('redirect_uri', cfg.callbackUrl);
-  url.searchParams.set('scope', 'tweet.read users.read bookmark.read offline.access');
-  url.searchParams.set('state', state);
-  url.searchParams.set('code_challenge', challenge);
-  url.searchParams.set('code_challenge_method', 'S256');
+  const url = new URL("https://twitter.com/i/oauth2/authorize");
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", cfg.clientId);
+  url.searchParams.set("redirect_uri", cfg.callbackUrl);
+  url.searchParams.set(
+    "scope",
+    "tweet.read users.read bookmark.read offline.access",
+  );
+  url.searchParams.set("state", state);
+  url.searchParams.set("code_challenge", challenge);
+  url.searchParams.set("code_challenge_method", "S256");
 
   return { url: url.toString(), state, verifier };
 }
 
-async function exchangeCodeForToken(code: string, verifier: string): Promise<XOAuthTokenSet> {
+async function exchangeCodeForToken(
+  code: string,
+  verifier: string,
+): Promise<XOAuthTokenSet> {
   const cfg = loadXApiConfig();
   if (!cfg.callbackUrl) {
-    throw new Error('Missing X_CALLBACK_URL in .env.local');
+    throw new Error("Missing X_CALLBACK_URL in .env.local");
   }
 
-  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString(
+    "base64",
+  );
   const body = new URLSearchParams({
-    grant_type: 'authorization_code',
+    grant_type: "authorization_code",
     code,
     redirect_uri: cfg.callbackUrl,
     code_verifier: verifier,
     client_id: cfg.clientId,
   });
 
-  const response = await fetch('https://api.x.com/2/oauth2/token', {
-    method: 'POST',
+  const response = await fetch("https://api.x.com/2/oauth2/token", {
+    method: "POST",
     headers: {
       Authorization: `Basic ${basic}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
+      "Content-Type": "application/x-www-form-urlencoded",
     },
     body,
   });
@@ -63,7 +81,9 @@ async function exchangeCodeForToken(code: string, verifier: string): Promise<XOA
   const text = await response.text();
   const parsed = JSON.parse(text);
   if (!response.ok) {
-    throw new Error(`Token exchange failed (HTTP ${response.status}). Check your X API credentials.`);
+    throw new Error(
+      `Token exchange failed (HTTP ${response.status}). Check your X API credentials.`,
+    );
   }
 
   return {
@@ -76,12 +96,38 @@ async function exchangeCodeForToken(code: string, verifier: string): Promise<XOA
   };
 }
 
-export async function saveTwitterOAuthToken(token: XOAuthTokenSet): Promise<string> {
+export function isTokenExpired(
+  token: Pick<XOAuthTokenSet, "expires_in" | "obtained_at">,
+  skewSeconds = 300,
+  now = Date.now(),
+): boolean {
+  if (!token.expires_in) return true;
+  const obtained = Date.parse(token.obtained_at);
+  if (Number.isNaN(obtained)) return true;
+  const expiresAt = obtained + token.expires_in * 1000;
+  return now >= expiresAt - skewSeconds * 1000;
+}
+
+// Implemented in Task 1.2.
+export async function refreshAccessToken(
+  _token: XOAuthTokenSet,
+): Promise<XOAuthTokenSet> {
+  throw new Error("refreshAccessToken not implemented");
+}
+
+// Implemented in Task 1.3.
+export async function ensureFreshToken(): Promise<XOAuthTokenSet> {
+  throw new Error("ensureFreshToken not implemented");
+}
+
+export async function saveTwitterOAuthToken(
+  token: XOAuthTokenSet,
+): Promise<string> {
   ensureDataDir();
   const tokenPath = twitterOauthTokenPath();
   await writeJson(tokenPath, token, { mode: 0o600 });
   // Restrict permissions — OAuth tokens should only be readable by the owner
-  const { chmod } = await import('node:fs/promises');
+  const { chmod } = await import("node:fs/promises");
   await chmod(tokenPath, 0o600);
   return tokenPath;
 }
@@ -92,10 +138,13 @@ export async function loadTwitterOAuthToken(): Promise<XOAuthTokenSet | null> {
   return readJson<XOAuthTokenSet>(tokenPath);
 }
 
-export async function runTwitterOAuthFlow(): Promise<{ tokenPath: string; scope?: string }> {
+export async function runTwitterOAuthFlow(): Promise<{
+  tokenPath: string;
+  scope?: string;
+}> {
   const cfg = loadXApiConfig();
   if (!cfg.callbackUrl) {
-    throw new Error('Missing X_CALLBACK_URL in .env.local');
+    throw new Error("Missing X_CALLBACK_URL in .env.local");
   }
 
   const { url, state, verifier } = buildTwitterOAuthUrl();
@@ -106,16 +155,16 @@ export async function runTwitterOAuthFlow(): Promise<{ tokenPath: string; scope?
   const code = await new Promise<string>((resolve, reject) => {
     const server = http.createServer((req, res) => {
       try {
-        const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+        const reqUrl = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
         if (reqUrl.pathname !== pathname) {
           res.statusCode = 404;
-          res.end('Not found');
+          res.end("Not found");
           return;
         }
 
-        const returnedState = reqUrl.searchParams.get('state');
-        const returnedCode = reqUrl.searchParams.get('code');
-        const error = reqUrl.searchParams.get('error');
+        const returnedState = reqUrl.searchParams.get("state");
+        const returnedCode = reqUrl.searchParams.get("code");
+        const error = reqUrl.searchParams.get("error");
 
         if (error) {
           res.statusCode = 400;
@@ -127,14 +176,14 @@ export async function runTwitterOAuthFlow(): Promise<{ tokenPath: string; scope?
 
         if (!returnedCode || returnedState !== state) {
           res.statusCode = 400;
-          res.end('Invalid OAuth callback');
+          res.end("Invalid OAuth callback");
           server.close();
-          reject(new Error('Invalid OAuth callback state/code'));
+          reject(new Error("Invalid OAuth callback state/code"));
           return;
         }
 
         res.statusCode = 200;
-        res.end('ft auth complete. You can close this tab.');
+        res.end("ft auth complete. You can close this tab.");
         server.close();
         resolve(returnedCode);
       } catch (err) {
@@ -143,8 +192,10 @@ export async function runTwitterOAuthFlow(): Promise<{ tokenPath: string; scope?
       }
     });
 
-    server.listen(port, '127.0.0.1', () => {
-      console.log('Open this URL in your browser to authorize X bookmarks access:');
+    server.listen(port, "127.0.0.1", () => {
+      console.log(
+        "Open this URL in your browser to authorize X bookmarks access:",
+      );
       console.log(url);
     });
   });
