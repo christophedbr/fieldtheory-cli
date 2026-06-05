@@ -203,3 +203,92 @@ test("refreshAccessToken: rejects when no refresh credential is stored", async (
     /no refresh|ft auth/i,
   );
 });
+
+// ---------------------------------------------------------------------------
+// Task 1.3: ensureFreshToken() — load, refresh-if-needed, persist atomically
+// ---------------------------------------------------------------------------
+
+test("ensureFreshToken: stale token is refreshed and persisted", async () => {
+  if (process.platform === "win32") return;
+  setCreds();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ft-ensure-stale-"));
+  const origEnv = process.env.FT_DATA_DIR;
+  const origFetch = globalThis.fetch;
+  process.env.FT_DATA_DIR = tmpDir;
+  globalThis.fetch = (async () =>
+    new Response(
+      makeTokenResponse({
+        access: "fresh-access",
+        refresh: "rotated-refresh",
+        expiresIn: 7200,
+        scope: "bookmark.read",
+        tokenType: "bearer",
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  try {
+    await saveTwitterOAuthToken({
+      access_token: "stale-access",
+      refresh_token: "stale-refresh",
+      expires_in: 0,
+      obtained_at: new Date().toISOString(),
+    });
+
+    const result = await ensureFreshToken();
+    assert.equal(result.access_token, "fresh-access");
+
+    const onDisk = await loadTwitterOAuthToken();
+    assert.equal(onDisk?.access_token, "fresh-access");
+    assert.equal(onDisk?.refresh_token, "rotated-refresh");
+  } finally {
+    process.env.FT_DATA_DIR = origEnv;
+    globalThis.fetch = origFetch;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("ensureFreshToken: fresh token is returned untouched (no fetch)", async () => {
+  if (process.platform === "win32") return;
+  setCreds();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ft-ensure-fresh-"));
+  const origEnv = process.env.FT_DATA_DIR;
+  const origFetch = globalThis.fetch;
+  let fetchCalled = false;
+  process.env.FT_DATA_DIR = tmpDir;
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await saveTwitterOAuthToken({
+      access_token: "good-access",
+      refresh_token: "good-refresh",
+      expires_in: 7200,
+      obtained_at: new Date().toISOString(),
+    });
+
+    const result = await ensureFreshToken();
+    assert.equal(result.access_token, "good-access");
+    assert.equal(fetchCalled, false);
+  } finally {
+    process.env.FT_DATA_DIR = origEnv;
+    globalThis.fetch = origFetch;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("ensureFreshToken: rejects with a clear error when no token file exists", async () => {
+  setCreds();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ft-ensure-none-"));
+  const origEnv = process.env.FT_DATA_DIR;
+  process.env.FT_DATA_DIR = tmpDir;
+
+  try {
+    await assert.rejects(ensureFreshToken(), /ft auth/i);
+  } finally {
+    process.env.FT_DATA_DIR = origEnv;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

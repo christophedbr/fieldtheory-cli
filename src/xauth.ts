@@ -151,9 +151,17 @@ export async function refreshAccessToken(
   };
 }
 
-// Implemented in Task 1.3.
 export async function ensureFreshToken(): Promise<XOAuthTokenSet> {
-  throw new Error("ensureFreshToken not implemented");
+  const token = await loadTwitterOAuthToken();
+  if (!token?.access_token) {
+    throw new Error("Missing user-context OAuth token. Run: ft auth");
+  }
+  if (!isTokenExpired(token)) {
+    return token;
+  }
+  const refreshed = await refreshAccessToken(token);
+  await saveTwitterOAuthToken(refreshed);
+  return refreshed;
 }
 
 export async function saveTwitterOAuthToken(
