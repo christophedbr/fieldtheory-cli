@@ -108,11 +108,47 @@ export function isTokenExpired(
   return now >= expiresAt - skewSeconds * 1000;
 }
 
-// Implemented in Task 1.2.
 export async function refreshAccessToken(
-  _token: XOAuthTokenSet,
+  token: XOAuthTokenSet,
 ): Promise<XOAuthTokenSet> {
-  throw new Error("refreshAccessToken not implemented");
+  const priorRefresh = token.refresh_token;
+  if (!priorRefresh) {
+    throw new Error("No refresh-credential stored — run: ft auth");
+  }
+
+  const cfg = loadXApiConfig();
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString(
+    "base64",
+  );
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: priorRefresh,
+    client_id: cfg.clientId,
+  });
+
+  const response = await fetch("https://api.x.com/2/oauth2/token", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${basic}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+  });
+
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Token refresh failed (HTTP ${response.status}): ${text}`);
+  }
+
+  const parsed = JSON.parse(text);
+  return {
+    access_token: parsed.access_token,
+    refresh_token: parsed.refresh_token ?? priorRefresh,
+    expires_in: parsed.expires_in,
+    scope: parsed.scope ?? token.scope,
+    token_type: parsed.token_type ?? token.token_type,
+    obtained_at: new Date().toISOString(),
+  };
 }
 
 // Implemented in Task 1.3.
