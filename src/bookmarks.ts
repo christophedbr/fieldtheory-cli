@@ -1,11 +1,27 @@
-import { ensureDir, pathExists, readJson, readJsonLines, writeJson, writeJsonLines } from './fs.js';
-import { ensureDataDir, twitterBackfillStatePath, twitterBookmarksCachePath, twitterBookmarksMetaPath } from './paths.js';
-import type { BookmarkBackfillState, BookmarkCacheMeta, BookmarkRecord } from './types.js';
-import { loadXApiConfig } from './config.js';
-import { loadTwitterOAuthToken } from './xauth.js';
+import {
+  ensureDir,
+  pathExists,
+  readJson,
+  readJsonLines,
+  writeJson,
+  writeJsonLines,
+} from "./fs.js";
+import {
+  ensureDataDir,
+  twitterBackfillStatePath,
+  twitterBookmarksCachePath,
+  twitterBookmarksMetaPath,
+} from "./paths.js";
+import type {
+  BookmarkBackfillState,
+  BookmarkCacheMeta,
+  BookmarkRecord,
+} from "./types.js";
+import { loadXApiConfig } from "./config.js";
+import { ensureFreshToken } from "./xauth.js";
 
 export interface BookmarkSyncResult {
-  mode: 'full' | 'incremental';
+  mode: "full" | "incremental";
   totalBookmarks: number;
   added: number;
   cachePath: string;
@@ -33,7 +49,10 @@ type BookmarkApiResponse = {
   };
 };
 
-function makeBookmark(record: Partial<BookmarkRecord> & Pick<BookmarkRecord, 'id' | 'tweetId' | 'url' | 'text'>): BookmarkRecord {
+function makeBookmark(
+  record: Partial<BookmarkRecord> &
+    Pick<BookmarkRecord, "id" | "tweetId" | "url" | "text">,
+): BookmarkRecord {
   return {
     id: record.id,
     tweetId: record.tweetId,
@@ -49,11 +68,14 @@ function makeBookmark(record: Partial<BookmarkRecord> & Pick<BookmarkRecord, 'id
   };
 }
 
-async function fetchJsonWithUserToken(url: string, accessToken: string): Promise<{ ok: boolean; status: number; parsed: any; text: string }> {
+async function fetchJsonWithUserToken(
+  url: string,
+  accessToken: string,
+): Promise<{ ok: boolean; status: number; parsed: any; text: string }> {
   const response = await fetch(url, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
     },
   });
 
@@ -73,8 +95,13 @@ async function fetchJsonWithUserToken(url: string, accessToken: string): Promise
   };
 }
 
-async function fetchCurrentUserId(accessToken: string): Promise<{ ok: boolean; id?: string; status: number; detail: string }> {
-  const result = await fetchJsonWithUserToken('https://api.x.com/2/users/me', accessToken);
+async function fetchCurrentUserId(
+  accessToken: string,
+): Promise<{ ok: boolean; id?: string; status: number; detail: string }> {
+  const result = await fetchJsonWithUserToken(
+    "https://api.x.com/2/users/me",
+    accessToken,
+  );
   if (!result.ok) {
     return {
       ok: false,
@@ -88,7 +115,7 @@ async function fetchCurrentUserId(accessToken: string): Promise<{ ok: boolean; i
     return {
       ok: false,
       status: result.status,
-      detail: 'Could not find user id in /2/users/me response',
+      detail: "Could not find user id in /2/users/me response",
     };
   }
 
@@ -96,41 +123,58 @@ async function fetchCurrentUserId(accessToken: string): Promise<{ ok: boolean; i
     ok: true,
     id: String(id),
     status: result.status,
-    detail: 'Resolved current user id',
+    detail: "Resolved current user id",
   };
 }
 
-export function normalizeBookmarkPage(page: BookmarkApiResponse, syncedAt: string): BookmarkRecord[] {
+export function normalizeBookmarkPage(
+  page: BookmarkApiResponse,
+  syncedAt: string,
+): BookmarkRecord[] {
   const userMap = new Map<string, { username?: string; name?: string }>();
   for (const user of page.includes?.users ?? []) {
     userMap.set(String(user.id), { username: user.username, name: user.name });
   }
 
   return (page.data ?? []).map((tweet) => {
-    const user = tweet.author_id ? userMap.get(String(tweet.author_id)) : undefined;
+    const user = tweet.author_id
+      ? userMap.get(String(tweet.author_id))
+      : undefined;
     const tweetId = String(tweet.id);
     return makeBookmark({
       id: tweetId,
       tweetId,
-      url: `https://x.com/${user?.username ?? 'i'}/status/${tweetId}`,
-      text: tweet.text ?? '',
+      url: `https://x.com/${user?.username ?? "i"}/status/${tweetId}`,
+      text: tweet.text ?? "",
       authorHandle: user?.username,
       authorName: user?.name,
       // The v2 bookmarks endpoint exposes tweet creation, not bookmark creation.
       bookmarkedAt: null,
       syncedAt,
-      links: (tweet.entities?.urls ?? []).map((u) => u.expanded_url ?? u.url ?? '').filter(Boolean),
+      links: (tweet.entities?.urls ?? [])
+        .map((u) => u.expanded_url ?? u.url ?? "")
+        .filter(Boolean),
     });
   });
 }
 
-async function fetchBookmarksPage(accessToken: string, userId: string, nextToken?: string): Promise<{ ok: boolean; status: number; detail: string; page?: BookmarkApiResponse; requestUrl: string }> {
+async function fetchBookmarksPage(
+  accessToken: string,
+  userId: string,
+  nextToken?: string,
+): Promise<{
+  ok: boolean;
+  status: number;
+  detail: string;
+  page?: BookmarkApiResponse;
+  requestUrl: string;
+}> {
   const url = new URL(`https://api.x.com/2/users/${userId}/bookmarks`);
-  url.searchParams.set('max_results', '100');
-  url.searchParams.set('tweet.fields', 'created_at,author_id,entities');
-  url.searchParams.set('expansions', 'author_id');
-  url.searchParams.set('user.fields', 'username,name');
-  if (nextToken) url.searchParams.set('pagination_token', nextToken);
+  url.searchParams.set("max_results", "100");
+  url.searchParams.set("tweet.fields", "created_at,author_id,entities");
+  url.searchParams.set("expansions", "author_id");
+  url.searchParams.set("user.fields", "username,name");
+  if (nextToken) url.searchParams.set("pagination_token", nextToken);
 
   for (let attempt = 0; attempt < 4; attempt++) {
     const result = await fetchJsonWithUserToken(url.toString(), accessToken);
@@ -153,7 +197,7 @@ async function fetchBookmarksPage(accessToken: string, userId: string, nextToken
     return {
       ok: true,
       status: result.status,
-      detail: 'ok',
+      detail: "ok",
       page: result.parsed as BookmarkApiResponse,
       requestUrl: url.toString(),
     };
@@ -162,19 +206,16 @@ async function fetchBookmarksPage(accessToken: string, userId: string, nextToken
   return {
     ok: false,
     status: 429,
-    detail: 'Rate limited after 4 retries. Try again later.',
+    detail: "Rate limited after 4 retries. Try again later.",
     requestUrl: url.toString(),
   };
 }
 
 export async function syncTwitterBookmarks(
-  mode: 'full' | 'incremental',
-  options: { targetAdds?: number } = {}
+  mode: "full" | "incremental",
+  options: { targetAdds?: number } = {},
 ): Promise<BookmarkSyncResult> {
-  const token = await loadTwitterOAuthToken();
-  if (!token?.access_token) {
-    throw new Error('Missing user-context OAuth token. Run: ft auth');
-  }
+  const token = await ensureFreshToken();
 
   const me = await fetchCurrentUserId(token.access_token);
   if (!me.ok || !me.id) {
@@ -191,12 +232,18 @@ export async function syncTwitterBookmarks(
   const allFetched: BookmarkRecord[] = [];
   let nextToken: string | undefined;
   let pages = 0;
-  const maxPages = mode === 'full' ? 200 : 2;
+  const maxPages = mode === "full" ? 200 : 2;
 
   while (pages < maxPages) {
-    const pageResult = await fetchBookmarksPage(token.access_token, me.id, nextToken);
+    const pageResult = await fetchBookmarksPage(
+      token.access_token,
+      me.id,
+      nextToken,
+    );
     if (!pageResult.ok || !pageResult.page) {
-      throw new Error(`Bookmark fetch failed (${pageResult.status}): ${pageResult.detail}`);
+      throw new Error(
+        `Bookmark fetch failed (${pageResult.status}): ${pageResult.detail}`,
+      );
     }
 
     const normalized = normalizeBookmarkPage(pageResult.page, now);
@@ -205,9 +252,18 @@ export async function syncTwitterBookmarks(
     pages += 1;
 
     if (!nextToken) break;
-    if (mode === 'incremental' && normalized.every((item) => existingById.has(item.id))) break;
-    if (typeof options.targetAdds === 'number') {
-      const uniqueAddsSoFar = allFetched.filter((item, index, arr) => arr.findIndex((x) => x.id === item.id) === index).filter((item) => !existingById.has(item.id)).length;
+    if (
+      mode === "incremental" &&
+      normalized.every((item) => existingById.has(item.id))
+    )
+      break;
+    if (typeof options.targetAdds === "number") {
+      const uniqueAddsSoFar = allFetched
+        .filter(
+          (item, index, arr) =>
+            arr.findIndex((x) => x.id === item.id) === index,
+        )
+        .filter((item) => !existingById.has(item.id)).length;
       if (uniqueAddsSoFar >= options.targetAdds) break;
     }
   }
@@ -219,19 +275,27 @@ export async function syncTwitterBookmarks(
       merged.push(record);
       existingById.set(record.id, record);
       added += 1;
-      if (typeof options.targetAdds === 'number' && added >= options.targetAdds) break;
+      if (typeof options.targetAdds === "number" && added >= options.targetAdds)
+        break;
     }
   }
 
-  merged.sort((a, b) => String(b.bookmarkedAt ?? b.syncedAt).localeCompare(String(a.bookmarkedAt ?? a.syncedAt)));
+  merged.sort((a, b) =>
+    String(b.bookmarkedAt ?? b.syncedAt).localeCompare(
+      String(a.bookmarkedAt ?? a.syncedAt),
+    ),
+  );
   await writeJsonLines(cachePath, merged);
 
-  const previousMeta = (await pathExists(metaPath)) ? await readJson<BookmarkCacheMeta>(metaPath) : undefined;
+  const previousMeta = (await pathExists(metaPath))
+    ? await readJson<BookmarkCacheMeta>(metaPath)
+    : undefined;
   const meta: BookmarkCacheMeta = {
-    provider: 'twitter',
+    provider: "twitter",
     schemaVersion: 1,
-    lastFullSyncAt: mode === 'full' ? now : previousMeta?.lastFullSyncAt,
-    lastIncrementalSyncAt: mode === 'incremental' ? now : previousMeta?.lastIncrementalSyncAt,
+    lastFullSyncAt: mode === "full" ? now : previousMeta?.lastFullSyncAt,
+    lastIncrementalSyncAt:
+      mode === "incremental" ? now : previousMeta?.lastIncrementalSyncAt,
     totalBookmarks: merged.length,
   };
   await writeJson(metaPath, meta);
@@ -246,7 +310,10 @@ export async function syncTwitterBookmarks(
 }
 
 export function latestBookmarkSyncAt(
-  meta?: Pick<BookmarkCacheMeta, 'lastIncrementalSyncAt' | 'lastFullSyncAt'> | null,
+  meta?: Pick<
+    BookmarkCacheMeta,
+    "lastIncrementalSyncAt" | "lastFullSyncAt"
+  > | null,
 ): string | null {
   let latestValue: string | null = null;
   let latestTs = Number.NEGATIVE_INFINITY;
@@ -262,7 +329,9 @@ export function latestBookmarkSyncAt(
   return latestValue;
 }
 
-export async function getTwitterBookmarksStatus(): Promise<BookmarkCacheMeta & { cachePath: string; metaPath: string }> {
+export async function getTwitterBookmarksStatus(): Promise<
+  BookmarkCacheMeta & { cachePath: string; metaPath: string }
+> {
   const cachePath = twitterBookmarksCachePath();
   const metaPath = twitterBookmarksMetaPath();
   const statePath = twitterBackfillStatePath();
@@ -274,13 +343,15 @@ export async function getTwitterBookmarksStatus(): Promise<BookmarkCacheMeta & {
     : undefined;
   const metaUpdatedAt = latestBookmarkSyncAt(meta);
   const graphQlStatusIsNewer = Boolean(
-    state?.lastRunAt && (!metaUpdatedAt || Date.parse(state.lastRunAt) > Date.parse(metaUpdatedAt))
+    state?.lastRunAt &&
+    (!metaUpdatedAt || Date.parse(state.lastRunAt) > Date.parse(metaUpdatedAt)),
   );
 
   if (!meta || graphQlStatusIsNewer) {
-    const totalBookmarks = (await readJsonLines<BookmarkRecord>(cachePath)).length;
+    const totalBookmarks = (await readJsonLines<BookmarkRecord>(cachePath))
+      .length;
     return {
-      provider: 'twitter',
+      provider: "twitter",
       schemaVersion: meta?.schemaVersion ?? 1,
       lastFullSyncAt: meta?.lastFullSyncAt,
       lastIncrementalSyncAt: state?.lastRunAt ?? meta?.lastIncrementalSyncAt,
